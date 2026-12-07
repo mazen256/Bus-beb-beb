@@ -1,0 +1,6 @@
+{
+  "name": "أتوبيس كومبليت — Autobus Complete",
+  "description": "لعبة أتوبيس كومبليت الجماعية للعب المحلي مع الأصدقاء عبر الواي فاي، مع كود تطبيق أندرويد كامل بـ Kotlin و Jetpack Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
