@@ -258,7 +258,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 delay(d)
                 buzzer.playWheelTick()
             }
-            delay(640)
+            delay(1240)
             updateHostRoom {
                 it.copy(usedLetters = (it.usedLetters + chosen).distinct())
             }

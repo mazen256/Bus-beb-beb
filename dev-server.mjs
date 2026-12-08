@@ -448,7 +448,7 @@ function handleAction(clientId, body) {
           broadcastRoom(internal);
         }
       }, 900);
-    }, 3100);
+    }, 3850);
     return { ok: true };
   }
 
@@ -895,6 +895,77 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
       color: var(--teal);
       line-height: 1;
     }
+
+    @keyframes trophyBounce {
+      0%, 100% { transform: scale(0.95) rotate(-3deg); }
+      50% { transform: scale(1.12) rotate(3deg); }
+    }
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.82) translateY(14px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .celebration-wrap {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 28px 20px 24px;
+      overflow: hidden;
+      text-align: center;
+    }
+    .confetti-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .celebration-content {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      animation: popIn 0.55s cubic-bezier(0.2, 0.9, 0.25, 1);
+    }
+    .trophy-icon {
+      font-size: 76px;
+      line-height: 1;
+      animation: trophyBounce 1.5s ease-in-out infinite;
+      filter: drop-shadow(0 8px 22px rgba(245, 158, 11, 0.45));
+    }
+    .winner-card {
+      width: 100%;
+      background: rgba(28, 24, 21, 0.92);
+      border: 2px solid var(--amber);
+      border-radius: 22px;
+      padding: 22px 18px;
+      box-shadow: 0 0 36px rgba(245, 158, 11, 0.18);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .winner-name {
+      font-family: 'Cairo', sans-serif;
+      font-size: 32px;
+      font-weight: 900;
+      color: var(--amber);
+      line-height: 1.25;
+    }
+    .winner-score {
+      font-family: 'Cairo', sans-serif;
+      font-size: 28px;
+      font-weight: 900;
+      color: var(--text);
+    }
   </style>
 </head>
 <body>
@@ -912,7 +983,7 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
     const ALPHABET = ${JSON.stringify(ARABIC_ALPHABET)};
     const SUGGESTED = ${JSON.stringify(SUGGESTED_CATEGORIES)};
 
-    // Web Audio API Buzzer / Ticks (matches BuzzerFeedback.kt)
+    // Web Audio API Buzzer / Ticks / Fanfare (matches BuzzerFeedback.kt)
     const AudioFX = (() => {
       let ctx = null;
       let muted = false;
@@ -935,6 +1006,28 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
           o.type = 'triangle'; o.frequency.setValueAtTime(620, t); o.frequency.exponentialRampToValueAtTime(300, t + 0.04);
           g.gain.setValueAtTime(0.07, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
           o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.05);
+        },
+        reveal() {
+          if (navigator.vibrate) try { navigator.vibrate([50]); } catch {}
+          const c = getCtx(); if (!c) return;
+          const t = c.currentTime;
+          [587.33, 880].forEach((f, idx) => {
+            const o = c.createOscillator(), g = c.createGain();
+            o.type = 'sine'; o.frequency.setValueAtTime(f, t + idx * 0.08);
+            g.gain.setValueAtTime(0.11, t + idx * 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.08 + 0.24);
+            o.connect(g).connect(c.destination); o.start(t + idx * 0.08); o.stop(t + idx * 0.08 + 0.26);
+          });
+        },
+        fanfare() {
+          if (navigator.vibrate) try { navigator.vibrate([80, 50, 80, 50, 160]); } catch {}
+          const c = getCtx(); if (!c) return;
+          const t = c.currentTime;
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+            const o = c.createOscillator(), g = c.createGain();
+            o.type = 'triangle'; o.frequency.setValueAtTime(f, t + idx * 0.11);
+            g.gain.setValueAtTime(0.11, t + idx * 0.11); g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.11 + 0.42);
+            o.connect(g).connect(c.destination); o.start(t + idx * 0.11); o.stop(t + idx * 0.11 + 0.45);
+          });
         },
         countdown(go) {
           if (navigator.vibrate) try { navigator.vibrate(go ? [110] : [40]); } catch {}
@@ -975,10 +1068,11 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    function buildWheelSvg(usedLetters, currentLetter, rotationDeg, isSpinning) {
+    function buildWheelSvg(usedLetters, revealedLetter, rotationDeg, isSpinning) {
       const size = 278, cx = size / 2, cy = size / 2, r = size / 2 - 14;
       const slice = 360 / ALPHABET.length;
       const usedSet = new Set(usedLetters || []);
+      const isRevealed = Boolean(revealedLetter);
       let slices = '';
       ALPHABET.forEach((ltr, idx) => {
         const sDeg = idx * slice, eDeg = sDeg + slice;
@@ -1003,8 +1097,8 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
               \${slices}
             </g>
             <circle cx="\${cx}" cy="\${cy}" r="\${r}" fill="none" stroke="#F59E0B" stroke-width="4" />
-            <circle cx="\${cx}" cy="\${cy}" r="34" fill="#12100E" stroke="#F59E0B" stroke-width="3" />
-            <text x="\${cx}" y="\${cy}" fill="#F59E0B" font-size="24" font-weight="900" font-family="Cairo,sans-serif" text-anchor="middle" dominant-baseline="central">\${esc(currentLetter || '؟')}</text>
+            <circle data-role="wheel-hub-ring" cx="\${cx}" cy="\${cy}" r="34" fill="\${isRevealed ? '#261E14' : '#12100E'}" stroke="\${isRevealed ? '#14B8A6' : '#F59E0B'}" stroke-width="\${isRevealed ? '4' : '3'}" />
+            <text data-role="wheel-hub-letter" x="\${cx}" y="\${cy}" fill="\${isRevealed ? '#F59E0B' : '#A89F94'}" font-size="\${isRevealed ? '28' : '24'}" font-weight="900" font-family="Cairo,sans-serif" text-anchor="middle" dominant-baseline="central">\${esc(revealedLetter || '؟')}</text>
           </svg>
         </div>\`;
     }
@@ -1031,7 +1125,9 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
         copied: false,
         wheelRotation: 0,
         wheelSpinning: false,
+        wheelRevealedLetter: null,
         lastSpinToken: 0,
+        showCelebration: false,
         prevPhase: null,
         prevCountdown: null,
       };
@@ -1051,7 +1147,16 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
       const screenEl = frame.querySelector('[data-role="screen"]');
       const metaEl = frame.querySelector('[data-role="status-meta"]');
       let elapsedTimer = null;
+      let revealTimer = null;
+      let confettiRaf = null;
       let es = null;
+
+      function stopConfetti() {
+        if (confettiRaf) {
+          cancelAnimationFrame(confettiRaf);
+          confettiRaf = null;
+        }
+      }
 
       async function sendAction(payload) {
         if (!state.clientId) return;
@@ -1144,8 +1249,14 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
 
             let shouldAnimateWheel = false;
             let spinFromDeg = state.wheelRotation;
+            if (next.phase === 'WHEEL' && !next.currentLetter) {
+              clearTimeout(revealTimer);
+              state.wheelRevealedLetter = null;
+            }
             if (next.phase === 'WHEEL' && next.wheelSpinToken > state.lastSpinToken && next.wheelTargetIndex !== null) {
               state.lastSpinToken = next.wheelSpinToken;
+              clearTimeout(revealTimer);
+              state.wheelRevealedLetter = null;
               const slice = 360 / ALPHABET.length;
               const curMod = ((state.wheelRotation % 360) + 360) % 360;
               const desired = (270 - (next.wheelTargetIndex * slice + slice / 2) + 360) % 360;
@@ -1154,10 +1265,33 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
               state.wheelRotation += 360 * 5 + delta;
               state.wheelSpinning = true;
               shouldAnimateWheel = true;
+              const targetLetter = next.currentLetter;
               if (opts.playAudio) {
                 [90, 200, 320, 460, 620, 820, 1060, 1340, 1680, 2080, 2500].forEach((ms) => setTimeout(() => AudioFX.tick(), ms));
               }
-              setTimeout(() => { state.wheelSpinning = false; }, 3050);
+              revealTimer = setTimeout(() => {
+                state.wheelSpinning = false;
+                if (state.room && state.room.phase === 'WHEEL' && state.room.currentLetter === targetLetter) {
+                  state.wheelRevealedLetter = targetLetter;
+                  const hubText = screenEl.querySelector('[data-role="wheel-hub-letter"]');
+                  const hubRing = screenEl.querySelector('[data-role="wheel-hub-ring"]');
+                  const statusBanner = screenEl.querySelector('[data-role="wheel-status"]');
+                  if (hubText) {
+                    hubText.textContent = targetLetter;
+                    hubText.setAttribute('fill', '#F59E0B');
+                    hubText.setAttribute('font-size', '28');
+                  }
+                  if (hubRing) {
+                    hubRing.setAttribute('fill', '#261E14');
+                    hubRing.setAttribute('stroke', '#14B8A6');
+                    hubRing.setAttribute('stroke-width', '4');
+                  }
+                  if (statusBanner) {
+                    statusBanner.textContent = \`حرف الجولة هو: \${targetLetter}\`;
+                  }
+                  if (opts.playAudio) AudioFX.reveal();
+                }
+              }, 3020);
             }
 
             if (next.phase === 'COUNTDOWN' && state.prevCountdown !== next.countdownSeconds) {
@@ -1175,6 +1309,13 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
               startElapsedLoop();
             } else if (next.phase !== 'PLAYING') {
               clearInterval(elapsedTimer);
+            }
+
+            if (next.phase === 'GAME_OVER' && prev !== 'GAME_OVER') {
+              state.showCelebration = true;
+              if (opts.playAudio) AudioFX.fanfare();
+            } else if (next.phase !== 'GAME_OVER') {
+              state.showCelebration = false;
             }
 
             state.prevPhase = next.phase;
@@ -1216,6 +1357,7 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
       }
 
       function render() {
+        stopConfetti();
         metaEl.textContent = state.room ? \`غرفة \${state.room.roomCode}\` : \`Wi-Fi · \${state.hostIp}\`;
         if (!state.room) return renderHome();
         switch (state.room.phase) {
@@ -1465,13 +1607,13 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
             <h1 class="m3-h2" style="font-size:24px;color:var(--amber);">الجولة \${rm.currentRound} من \${rm.settings.totalRounds}</h1>
             <p class="m3-muted">الحروف المتبقية: <strong class="mono" style="color:var(--teal);">\${28 - rm.usedLetters.length}</strong> من 28</p>
 
-            \${buildWheelSvg(rm.usedLetters, rm.currentLetter, state.wheelRotation, state.wheelSpinning)}
+            \${buildWheelSvg(rm.usedLetters, state.wheelRevealedLetter, state.wheelRotation, state.wheelSpinning)}
 
             \${rm.usedLetters.length ? \`<p class="m3-muted" style="font-size:12px;">الحروف السابقة: \${esc(rm.usedLetters.join(' · '))}</p>\` : ''}
 
             <div style="width:100%;margin-top:8px;">
               \${rm.currentLetter
-                ? \`<div class="card" style="color:var(--teal);font-weight:800;">جاري اختيار الحرف لجميع الأجهزة...</div>\`
+                ? \`<div class="card" data-role="wheel-status" style="color:var(--teal);font-weight:800;">\${state.wheelRevealedLetter ? 'حرف الجولة هو: ' + esc(state.wheelRevealedLetter) : 'جاري لف العجلة واختيار الحرف...'}</div>\`
                 : isHost
                   ? \`<button type="button" class="btn btn-amber btn-full" data-action="spin">لف العجلة</button>\`
                   : \`<div class="card" style="color:var(--amber);font-weight:700;">في انتظار المضيف للف عجلة الحروف...</div>\`}
@@ -1633,6 +1775,54 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
         screenEl.querySelector('[data-action="finalize"]')?.addEventListener('click', () => sendAction({ type: 'FINALIZE_REVIEW' }));
       }
 
+      function startConfetti(canvas) {
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(280, rect.width || 380);
+        const h = Math.max(480, rect.height || 700);
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.scale(dpr, dpr);
+
+        const colors = ['#F59E0B', '#14B8A6', '#EF4444', '#FDE68A', '#38BDF8', '#F472B6', '#F5EFE6'];
+        const pieces = Array.from({ length: 70 }, () => ({
+          x: Math.random() * w,
+          y: -Math.random() * h,
+          vx: (Math.random() - 0.5) * 1.4,
+          vy: 1.8 + Math.random() * 2.8,
+          w: 6 + Math.random() * 7,
+          h: 10 + Math.random() * 10,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.16,
+          color: colors[Math.floor(Math.random() * colors.length)],
+        }));
+
+        function step() {
+          ctx.clearRect(0, 0, w, h);
+          for (const p of pieces) {
+            p.x += p.vx + Math.sin(p.y * 0.025) * 0.6;
+            p.y += p.vy;
+            p.rot += p.vrot;
+            if (p.y > h + 20) {
+              p.y = -20;
+              p.x = Math.random() * w;
+            }
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = 0.9;
+            ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+            ctx.restore();
+          }
+          confettiRaf = requestAnimationFrame(step);
+        }
+        confettiRaf = requestAnimationFrame(step);
+      }
+
       function renderLeaderboard() {
         const rm = state.room;
         const me = rm.players.find((p) => p.id === state.myPlayerId);
@@ -1640,10 +1830,48 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
         const over = rm.phase === 'GAME_OVER';
         const sorted = [...rm.players].sort((a, b) => b.totalScore - a.totalScore);
 
+        if (over && state.showCelebration) {
+          const topScore = sorted[0]?.totalScore || 0;
+          const winners = sorted.filter((p) => p.totalScore === topScore);
+          const isTie = winners.length > 1;
+          const winnerNames = winners.map((p) => p.name).join(' و ') || 'البطل';
+
+          screenEl.innerHTML = \`
+            <div class="celebration-wrap">
+              <canvas class="confetti-canvas" data-role="confetti"></canvas>
+              <div class="celebration-content">
+                <div class="trophy-icon">🏆</div>
+                <div class="m3-h2" style="color:var(--teal);font-size:20px;">\${isTie ? '🎉 تعادل في الصدارة! 🎉' : '🎉 مبروك للفائز! 🎉'}</div>
+                <div class="winner-card">
+                  <span class="m3-muted" style="font-size:14px;font-weight:700;">\${isTie ? 'أبطال أتوبيس كومبليت' : 'الفائز هو'}</span>
+                  <div class="winner-name">\${esc(winnerNames)}</div>
+                  <div class="divider" style="width:100%;"></div>
+                  <div class="winner-score"><span class="mono" style="color:var(--amber);">\${topScore}</span> نقطة</div>
+                  <span style="font-size:13px;color:var(--teal);font-weight:700;">بعد \${rm.settings.totalRounds} جولات حماسية</span>
+                </div>
+              </div>
+              <div style="position:relative;z-index:2;width:100%;margin-top:16px;">
+                <button type="button" class="btn btn-amber btn-full" data-action="to-scores">عرض نقاط كل اللاعبين</button>
+              </div>
+            </div>\`;
+
+          startConfetti(screenEl.querySelector('[data-role="confetti"]'));
+          screenEl.querySelector('[data-action="to-scores"]')?.addEventListener('click', () => {
+            state.showCelebration = false;
+            render();
+          });
+          return;
+        }
+
         screenEl.innerHTML = \`
           <div class="pad" style="flex:1;">
-            <h1 class="m3-title">\${over ? 'النتائج النهائية' : 'ترتيب الجولة ' + rm.currentRound}</h1>
-            <p class="m3-h3" style="color:var(--teal);">\${over && sorted[0] ? 'مبروك للفائز ' + esc(sorted[0].name) + '!' : 'الجولة ' + rm.currentRound + ' من ' + rm.settings.totalRounds}</p>
+            <div class="row">
+              <div class="col flex-1">
+                <h1 class="m3-title">\${over ? 'النتائج النهائية' : 'ترتيب الجولة ' + rm.currentRound}</h1>
+                <p class="m3-h3" style="color:var(--teal);">\${over && sorted[0] ? 'مبروك للفائز ' + esc(sorted[0].name) + '!' : 'الجولة ' + rm.currentRound + ' من ' + rm.settings.totalRounds}</p>
+              </div>
+              \${over ? \`<button type="button" class="btn btn-surface btn-sm" data-action="replay-party">الاحتفال 🎉</button>\` : ''}
+            </div>
 
             <div class="col" style="gap:10px;flex:1;margin-top:6px;">
               \${sorted.map((p, i) => \`
@@ -1666,6 +1894,11 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
               : \`<div class="card" style="text-align:center;color:var(--muted);font-weight:700;">\${over ? 'في انتظار المضيف لبدء لعبة جديدة...' : 'في انتظار المضيف لبدء الجولة التالية...'}</div>\`}
           </div>\`;
 
+        screenEl.querySelector('[data-action="replay-party"]')?.addEventListener('click', () => {
+          state.showCelebration = true;
+          if (opts.playAudio) AudioFX.fanfare();
+          render();
+        });
         screenEl.querySelector('[data-action="next"]')?.addEventListener('click', () => sendAction({ type: 'NEXT_ROUND' }));
         screenEl.querySelector('[data-action="reset"]')?.addEventListener('click', () => sendAction({ type: 'RESET_GAME' }));
       }
@@ -1675,6 +1908,8 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
       return {
         destroy() {
           clearInterval(elapsedTimer);
+          clearTimeout(revealTimer);
+          stopConfetti();
           es?.close();
           frame.remove();
         }

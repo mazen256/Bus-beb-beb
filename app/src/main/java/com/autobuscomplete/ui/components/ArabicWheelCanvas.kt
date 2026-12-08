@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -41,9 +44,13 @@ fun ArabicWheelCanvas(
     val letters = ScoringEngine.ARABIC_ALPHABET
     val sliceAngle = 360f / letters.size
     val rotation = remember { Animatable(0f) }
+    var revealedLetter by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(spinToken, targetIndex) {
-        if (spinToken > 0 && targetIndex != null) {
+    LaunchedEffect(spinToken, targetIndex, currentLetter) {
+        if (currentLetter == null || targetIndex == null || spinToken == 0) {
+            revealedLetter = null
+        } else {
+            revealedLetter = null
             val currentMod = ((rotation.value % 360f) + 360f) % 360f
             val targetSliceCenter = targetIndex * sliceAngle + sliceAngle / 2f
             // Align target slice center with top pointer (270 degrees in Canvas coordinates)
@@ -55,10 +62,12 @@ fun ArabicWheelCanvas(
                 targetValue = finalAngle,
                 animationSpec = tween(durationMillis = 3000, easing = FastOutSlowInEasing)
             )
+            revealedLetter = currentLetter
         }
     }
 
     val usedSet = remember(usedLetters) { usedLetters.toSet() }
+    val hubHighlight = revealedLetter != null
 
     Box(modifier = modifier.size(wheelSize), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.size(wheelSize)) {
@@ -128,24 +137,28 @@ fun ArabicWheelCanvas(
                 style = Stroke(width = 4.dp.toPx())
             )
 
-            // Center hub with chosen letter
-            drawCircle(color = CafeCanvas, radius = 36.dp.toPx(), center = center)
+            // Center hub (only reveals the chosen letter after the wheel stops)
             drawCircle(
-                color = CafeAmber,
+                color = if (hubHighlight) Color(0xFF261E14) else CafeCanvas,
+                radius = 36.dp.toPx(),
+                center = center
+            )
+            drawCircle(
+                color = if (hubHighlight) CafeTeal else CafeAmber,
                 radius = 36.dp.toPx(),
                 center = center,
-                style = Stroke(width = 3.dp.toPx())
+                style = Stroke(width = if (hubHighlight) 4.dp.toPx() else 3.dp.toPx())
             )
 
             val hubPaint = Paint().apply {
                 isAntiAlias = true
                 textAlign = Paint.Align.CENTER
-                textSize = 26.sp.toPx()
+                textSize = (if (hubHighlight) 30.sp else 26.sp).toPx()
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                color = CafeAmber.toArgb()
+                color = (if (hubHighlight) CafeAmber else CafeTextMuted).toArgb()
             }
             drawContext.canvas.nativeCanvas.drawText(
-                currentLetter ?: "؟",
+                revealedLetter ?: "؟",
                 center.x,
                 center.y - (hubPaint.descent() + hubPaint.ascent()) / 2f,
                 hubPaint
