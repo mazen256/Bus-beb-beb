@@ -1068,24 +1068,26 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    function buildWheelSvg(usedLetters, revealedLetter, rotationDeg, isSpinning) {
-      const size = 278, cx = size / 2, cy = size / 2, r = size / 2 - 14;
+    function buildWheelSvg(usedLetters, revealedLetter, rotationDeg) {
+      const size = 278, cx = size / 2, cy = size / 2, r = size / 2 - 14, lr = r * 0.81;
       const slice = 360 / ALPHABET.length;
       const usedSet = new Set(usedLetters || []);
       const isRevealed = Boolean(revealedLetter);
+      const rot = Number(rotationDeg || 0);
       let slices = '';
+      let labels = '';
       ALPHABET.forEach((ltr, idx) => {
         const sDeg = idx * slice, eDeg = sDeg + slice;
         const sRad = (sDeg * Math.PI) / 180, eRad = (eDeg * Math.PI) / 180;
         const x1 = cx + r * Math.cos(sRad), y1 = cy + r * Math.sin(sRad);
         const x2 = cx + r * Math.cos(eRad), y2 = cy + r * Math.sin(eRad);
-        const mRad = ((sDeg + slice / 2) * Math.PI) / 180;
-        const lx = cx + r * 0.81 * Math.cos(mRad), ly = cy + r * 0.81 * Math.sin(mRad);
+        const worldRad = ((sDeg + slice / 2 + rot) * Math.PI) / 180;
+        const lx = cx + lr * Math.cos(worldRad), ly = cy + lr * Math.sin(worldRad);
         const isUsed = usedSet.has(ltr);
         const fill = isUsed ? '#151210' : (idx % 2 === 0 ? '#27201B' : '#1D1815');
         const tFill = isUsed ? '#524940' : (idx % 2 === 0 ? '#F59E0B' : '#F5EFE6');
         slices += \`<path d="M \${cx} \${cy} L \${x1.toFixed(1)} \${y1.toFixed(1)} A \${r} \${r} 0 0 1 \${x2.toFixed(1)} \${y2.toFixed(1)} Z" fill="\${fill}" stroke="#3A322B" stroke-width="1" />\`;
-        slices += \`<text x="\${lx.toFixed(1)}" y="\${ly.toFixed(1)}" fill="\${tFill}" font-size="11.5" font-weight="800" font-family="Cairo,sans-serif" text-anchor="middle" dominant-baseline="central" transform="rotate(\${(sDeg + slice / 2 + 90).toFixed(1)}, \${lx.toFixed(1)}, \${ly.toFixed(1)})">\${ltr}</text>\`;
+        labels += \`<text data-wheel-idx="\${idx}" x="\${lx.toFixed(1)}" y="\${ly.toFixed(1)}" fill="\${tFill}" font-size="11.5" font-weight="800" font-family="Cairo,sans-serif" text-anchor="middle" dominant-baseline="central">\${ltr}</text>\`;
       });
       return \`
         <div style="position:relative;width:\${size}px;height:\${size}px;margin:0 auto;">
@@ -1093,8 +1095,11 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
             <path d="M15 32 L3 6 Q15 0 27 6 Z" fill="#14B8A6" stroke="#12100E" stroke-width="2.5" />
           </svg>
           <svg width="\${size}" height="\${size}" viewBox="0 0 \${size} \${size}">
-            <g class="wheel-rotor" style="transform:rotate(\${rotationDeg}deg);transform-origin:\${cx}px \${cy}px;transition:\${isSpinning ? 'transform 3s cubic-bezier(0.14,0.85,0.22,1)' : 'none'};">
+            <g class="wheel-rotor" transform="rotate(\${rot.toFixed(2)} \${cx} \${cy})">
               \${slices}
+            </g>
+            <g class="wheel-labels">
+              \${labels}
             </g>
             <circle cx="\${cx}" cy="\${cy}" r="\${r}" fill="none" stroke="#F59E0B" stroke-width="4" />
             <circle data-role="wheel-hub-ring" cx="\${cx}" cy="\${cy}" r="34" fill="\${isRevealed ? '#261E14' : '#12100E'}" stroke="\${isRevealed ? '#14B8A6' : '#F59E0B'}" stroke-width="\${isRevealed ? '4' : '3'}" />
@@ -1148,14 +1153,54 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
       const metaEl = frame.querySelector('[data-role="status-meta"]');
       let elapsedTimer = null;
       let revealTimer = null;
+      let wheelRaf = null;
       let confettiRaf = null;
       let es = null;
+
+      function stopWheelAnim() {
+        if (wheelRaf) {
+          cancelAnimationFrame(wheelRaf);
+          wheelRaf = null;
+        }
+      }
 
       function stopConfetti() {
         if (confettiRaf) {
           cancelAnimationFrame(confettiRaf);
           confettiRaf = null;
         }
+      }
+
+      function animateWheelSpin(fromDeg, toDeg, durationMs, onDone) {
+        stopWheelAnim();
+        const rotor = screenEl.querySelector('.wheel-rotor');
+        const labelEls = Array.from(screenEl.querySelectorAll('[data-wheel-idx]'));
+        if (!rotor) {
+          onDone?.();
+          return;
+        }
+        const cx = 139, cy = 139, lr = (139 - 14) * 0.81;
+        const slice = 360 / ALPHABET.length;
+        const start = performance.now();
+
+        function frameStep(now) {
+          const t = Math.min(1, (now - start) / durationMs);
+          const eased = 1 - Math.pow(1 - t, 3.6);
+          const curDeg = fromDeg + (toDeg - fromDeg) * eased;
+          rotor.setAttribute('transform', \`rotate(\${curDeg.toFixed(2)} \${cx} \${cy})\`);
+          for (let i = 0; i < labelEls.length; i++) {
+            const rad = ((i * slice + slice / 2 + curDeg) * Math.PI) / 180;
+            labelEls[i].setAttribute('x', (cx + lr * Math.cos(rad)).toFixed(1));
+            labelEls[i].setAttribute('y', (cy + lr * Math.sin(rad)).toFixed(1));
+          }
+          if (t < 1) {
+            wheelRaf = requestAnimationFrame(frameStep);
+          } else {
+            wheelRaf = null;
+            onDone?.();
+          }
+        }
+        wheelRaf = requestAnimationFrame(frameStep);
       }
 
       async function sendAction(payload) {
@@ -1249,13 +1294,16 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
 
             let shouldAnimateWheel = false;
             let spinFromDeg = state.wheelRotation;
+            let spinTargetLetter = null;
             if (next.phase === 'WHEEL' && !next.currentLetter) {
               clearTimeout(revealTimer);
+              stopWheelAnim();
               state.wheelRevealedLetter = null;
             }
             if (next.phase === 'WHEEL' && next.wheelSpinToken > state.lastSpinToken && next.wheelTargetIndex !== null) {
               state.lastSpinToken = next.wheelSpinToken;
               clearTimeout(revealTimer);
+              stopWheelAnim();
               state.wheelRevealedLetter = null;
               const slice = 360 / ALPHABET.length;
               const curMod = ((state.wheelRotation % 360) + 360) % 360;
@@ -1265,33 +1313,10 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
               state.wheelRotation += 360 * 5 + delta;
               state.wheelSpinning = true;
               shouldAnimateWheel = true;
-              const targetLetter = next.currentLetter;
+              spinTargetLetter = next.currentLetter;
               if (opts.playAudio) {
                 [90, 200, 320, 460, 620, 820, 1060, 1340, 1680, 2080, 2500].forEach((ms) => setTimeout(() => AudioFX.tick(), ms));
               }
-              revealTimer = setTimeout(() => {
-                state.wheelSpinning = false;
-                if (state.room && state.room.phase === 'WHEEL' && state.room.currentLetter === targetLetter) {
-                  state.wheelRevealedLetter = targetLetter;
-                  const hubText = screenEl.querySelector('[data-role="wheel-hub-letter"]');
-                  const hubRing = screenEl.querySelector('[data-role="wheel-hub-ring"]');
-                  const statusBanner = screenEl.querySelector('[data-role="wheel-status"]');
-                  if (hubText) {
-                    hubText.textContent = targetLetter;
-                    hubText.setAttribute('fill', '#F59E0B');
-                    hubText.setAttribute('font-size', '28');
-                  }
-                  if (hubRing) {
-                    hubRing.setAttribute('fill', '#261E14');
-                    hubRing.setAttribute('stroke', '#14B8A6');
-                    hubRing.setAttribute('stroke-width', '4');
-                  }
-                  if (statusBanner) {
-                    statusBanner.textContent = \`حرف الجولة هو: \${targetLetter}\`;
-                  }
-                  if (opts.playAudio) AudioFX.reveal();
-                }
-              }, 3020);
             }
 
             if (next.phase === 'COUNTDOWN' && state.prevCountdown !== next.countdownSeconds) {
@@ -1331,22 +1356,38 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
               return;
             }
 
-            // Smooth wheel spin: render starting angle first, then transition to target angle
+            // Smooth wheel spin with upright Arabic letters via rAF; reveal letter only once stopped
             if (shouldAnimateWheel) {
               const targetDeg = state.wheelRotation;
+              const targetLetter = spinTargetLetter;
               state.wheelRotation = spinFromDeg;
               state.wheelSpinning = false;
               render();
               state.wheelRotation = targetDeg;
               state.wheelSpinning = true;
-              const rotor = screenEl.querySelector('.wheel-rotor');
-              if (rotor) {
-                void rotor.getBoundingClientRect();
-                requestAnimationFrame(() => {
-                  rotor.style.transition = 'transform 3s cubic-bezier(0.14,0.85,0.22,1)';
-                  rotor.style.transform = \`rotate(\${targetDeg}deg)\`;
-                });
-              }
+              animateWheelSpin(spinFromDeg, targetDeg, 3000, () => {
+                state.wheelSpinning = false;
+                if (state.room && state.room.phase === 'WHEEL' && state.room.currentLetter === targetLetter) {
+                  state.wheelRevealedLetter = targetLetter;
+                  const hubText = screenEl.querySelector('[data-role="wheel-hub-letter"]');
+                  const hubRing = screenEl.querySelector('[data-role="wheel-hub-ring"]');
+                  const statusBanner = screenEl.querySelector('[data-role="wheel-status"]');
+                  if (hubText) {
+                    hubText.textContent = targetLetter;
+                    hubText.setAttribute('fill', '#F59E0B');
+                    hubText.setAttribute('font-size', '28');
+                  }
+                  if (hubRing) {
+                    hubRing.setAttribute('fill', '#261E14');
+                    hubRing.setAttribute('stroke', '#14B8A6');
+                    hubRing.setAttribute('stroke-width', '4');
+                  }
+                  if (statusBanner) {
+                    statusBanner.textContent = \`حرف الجولة هو: \${targetLetter}\`;
+                  }
+                  if (opts.playAudio) AudioFX.reveal();
+                }
+              });
               return;
             }
 
@@ -1357,6 +1398,7 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
       }
 
       function render() {
+        stopWheelAnim();
         stopConfetti();
         metaEl.textContent = state.room ? \`غرفة \${state.room.roomCode}\` : \`Wi-Fi · \${state.hostIp}\`;
         if (!state.room) return renderHome();
@@ -1607,7 +1649,7 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
             <h1 class="m3-h2" style="font-size:24px;color:var(--amber);">الجولة \${rm.currentRound} من \${rm.settings.totalRounds}</h1>
             <p class="m3-muted">الحروف المتبقية: <strong class="mono" style="color:var(--teal);">\${28 - rm.usedLetters.length}</strong> من 28</p>
 
-            \${buildWheelSvg(rm.usedLetters, state.wheelRevealedLetter, state.wheelRotation, state.wheelSpinning)}
+            \${buildWheelSvg(rm.usedLetters, state.wheelRevealedLetter, state.wheelRotation)}
 
             \${rm.usedLetters.length ? \`<p class="m3-muted" style="font-size:12px;">الحروف السابقة: \${esc(rm.usedLetters.join(' · '))}</p>\` : ''}
 
@@ -1909,6 +1951,7 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
         destroy() {
           clearInterval(elapsedTimer);
           clearTimeout(revealTimer);
+          stopWheelAnim();
           stopConfetti();
           es?.close();
           frame.remove();

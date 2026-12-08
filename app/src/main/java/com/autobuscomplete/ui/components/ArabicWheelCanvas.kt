@@ -102,31 +102,36 @@ fun ArabicWheelCanvas(
                         size = Size(radius * 2f, radius * 2f),
                         style = Stroke(width = 1.5f)
                     )
-
-                    val midRad = Math.toRadians((startAngle + sliceAngle / 2f).toDouble())
-                    val textRadius = radius * 0.80f
-                    val tx = center.x + (cos(midRad) * textRadius).toFloat()
-                    val ty = center.y + (sin(midRad) * textRadius).toFloat()
-
-                    val paint = Paint().apply {
-                        isAntiAlias = true
-                        textAlign = Paint.Align.CENTER
-                        textSize = 13.5.sp.toPx()
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                        color = when {
-                            isUsed -> Color(0xFF534A42).toArgb()
-                            index % 2 == 0 -> CafeAmber.toArgb()
-                            else -> CafeTextPrimary.toArgb()
-                        }
-                    }
-
-                    drawContext.canvas.nativeCanvas.drawText(
-                        letter,
-                        tx,
-                        ty - (paint.descent() + paint.ascent()) / 2f,
-                        paint
-                    )
                 }
+            }
+
+            // Draw letters outside rotate() using the rotated orbital angle so every letter stays 100% upright
+            letters.forEachIndexed { index, letter ->
+                val isUsed = letter in usedSet
+                val worldAngleDeg = index * sliceAngle + sliceAngle / 2f + rotation.value
+                val midRad = Math.toRadians(worldAngleDeg.toDouble())
+                val textRadius = radius * 0.80f
+                val tx = center.x + (cos(midRad) * textRadius).toFloat()
+                val ty = center.y + (sin(midRad) * textRadius).toFloat()
+
+                val paint = Paint().apply {
+                    isAntiAlias = true
+                    textAlign = Paint.Align.CENTER
+                    textSize = 13.5.sp.toPx()
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    color = when {
+                        isUsed -> Color(0xFF534A42).toArgb()
+                        index % 2 == 0 -> CafeAmber.toArgb()
+                        else -> CafeTextPrimary.toArgb()
+                    }
+                }
+
+                drawContext.canvas.nativeCanvas.drawText(
+                    letter,
+                    tx,
+                    ty - (paint.descent() + paint.ascent()) / 2f,
+                    paint
+                )
             }
 
             // Outer brass ring

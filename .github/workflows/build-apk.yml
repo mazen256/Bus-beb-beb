@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,6 +19,49 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute next release version
+        id: next-ver
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          MAX_MINOR=1
+
+          # Check existing git tags like v0.1, v0.2, 0.2, etc.
+          while IFS= read -r tag; do
+            if [[ "$tag" =~ ^v?0\.([0-9]+)$ ]]; then
+              num="${BASH_REMATCH[1]}"
+              if (( num > MAX_MINOR )); then
+                MAX_MINOR=$num
+              fi
+            fi
+          done < <(git tag --list)
+
+          # Also check existing GitHub Releases tags & APK asset names (e.g., app-0.1.apk)
+          RELEASE_ITEMS=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[] | .tag_name, (.assets[]?.name)' 2>/dev/null || true)
+          while IFS= read -r item; do
+            if [[ "$item" =~ (^v?|^app-)0\.([0-9]+)(\.apk)?$ ]]; then
+              num="${BASH_REMATCH[2]}"
+              if (( num > MAX_MINOR )); then
+                MAX_MINOR=$num
+              fi
+            fi
+          done <<< "$RELEASE_ITEMS"
+
+          NEXT_MINOR=$((MAX_MINOR + 1))
+          VERSION="0.${NEXT_MINOR}"
+          TAG="v${VERSION}"
+          APK_NAME="app-${VERSION}.apk"
+
+          echo "version_code=${NEXT_MINOR}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Next release: ${TAG} -> ${APK_NAME}"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -26,7 +73,7 @@ jobs:
         id: gradle-ver
         run: |
           VER=$(grep -oP 'gradle-\K[0-9.]+(?=-)' gradle/wrapper/gradle-wrapper.properties)
-          echo "version=$VER" >> $GITHUB_OUTPUT
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -34,13 +81,29 @@ jobs:
           gradle-version: ${{ steps.gradle-ver.outputs.version }}
 
       - name: Build Debug APK
-        run: gradle assembleDebug
+        run: |
+          gradle assembleDebug \
+            -PappVersionCode=${{ steps.next-ver.outputs.version_code }} \
+            -PappVersionName=${{ steps.next-ver.outputs.version_name }}
 
-      - name: Publish APK to Releases
+      - name: Rename APK with version
+        run: |
+          mkdir -p release-out
+          SRC_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$SRC_APK" ]; then
+            echo "No APK found in app/build/outputs/apk/debug"
+            exit 1
+          fi
+          cp "$SRC_APK" "release-out/${{ steps.next-ver.outputs.apk_name }}"
+          ls -lh "release-out/${{ steps.next-ver.outputs.apk_name }}"
+
+      - name: Publish new versioned Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-build
-          name: Autobus Complete APK
-          files: app/build/outputs/apk/debug/*.apk
+          tag_name: ${{ steps.next-ver.outputs.tag_name }}
+          name: Autobus Complete v${{ steps.next-ver.outputs.version_name }}
+          make_latest: true
+          generate_release_notes: true
+          files: release-out/${{ steps.next-ver.outputs.apk_name }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
