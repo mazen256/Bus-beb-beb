@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     when (state.room.phase) {
                         GamePhase.HOME -> HomeScreen(
+                            playerName = state.myPlayerName,
+                            onPlayerNameChanged = vm::updatePlayerName,
                             localIp = state.localIp,
                             discoveredRooms = state.discoveredRooms,
                             isMuted = state.isMuted,

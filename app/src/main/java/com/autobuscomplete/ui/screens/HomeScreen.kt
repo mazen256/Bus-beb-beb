@@ -23,6 +23,8 @@ import com.autobuscomplete.ui.theme.*
 
 @Composable
 fun HomeScreen(
+    playerName: String,
+    onPlayerNameChanged: (String) -> Unit,
     localIp: String,
     discoveredRooms: List<DiscoveredRoom>,
     isMuted: Boolean,
@@ -33,7 +35,6 @@ fun HomeScreen(
     onToggleMute: () -> Unit,
     onDismissError: () -> Unit
 ) {
-    var playerName by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Host, 1 = Join
     var roomName by remember { mutableStateOf("") }
     var manualIp by remember { mutableStateOf("") }
@@ -104,7 +105,7 @@ fun HomeScreen(
                 Text("اسمك في اللعبة", style = MaterialTheme.typography.titleMedium, color = CafeTextPrimary)
                 OutlinedTextField(
                     value = playerName,
-                    onValueChange = { playerName = it },
+                    onValueChange = onPlayerNameChanged,
                     placeholder = { Text("مثلاً: أحمد، سارة، كريم...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

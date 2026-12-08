@@ -1110,11 +1110,27 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
 
     // Independent Android Device Controller (each connects to real /api/stream SSE)
     function createAndroidDevice(container, opts) {
+      const storageKey = 'autobus_complete_player_name_' + opts.id;
+      function loadSavedName() {
+        try {
+          const saved = window.localStorage.getItem(storageKey);
+          if (saved && saved.trim()) return saved.slice(0, 24);
+        } catch {}
+        return opts.defaultName || '';
+      }
+      function savePlayerName(val) {
+        try {
+          const clean = String(val || '').trim().slice(0, 24);
+          if (clean) window.localStorage.setItem(storageKey, clean);
+          else window.localStorage.removeItem(storageKey);
+        } catch {}
+      }
+
       const state = {
         clientId: '',
         hostIp: '${HOST_IP}',
         tab: opts.defaultTab || 'host',
-        playerName: opts.defaultName || '',
+        playerName: loadSavedName(),
         roomName: '',
         manualIp: '${HOST_IP}',
         manualCode: '',
@@ -1484,7 +1500,10 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
 
       function bindHomeEvents() {
         screenEl.querySelectorAll('[data-bind]').forEach((el) => {
-          el.addEventListener('input', (e) => { state[el.dataset.bind] = e.target.value; });
+          el.addEventListener('input', (e) => {
+            state[el.dataset.bind] = e.target.value;
+            if (el.dataset.bind === 'playerName') savePlayerName(e.target.value);
+          });
         });
         screenEl.querySelectorAll('[data-tab]').forEach((el) => {
           el.addEventListener('click', () => {
@@ -1497,13 +1516,16 @@ const ANDROID_PREVIEW_HTML = `<!doctype html>
         screenEl.querySelector('[data-action="clear-err"]')?.addEventListener('click', () => { state.error = null; render(); });
         screenEl.querySelector('[data-action="refresh"]')?.addEventListener('click', () => sendAction({ type: 'DISCOVER_ROOMS' }));
         screenEl.querySelector('[data-action="create-room"]')?.addEventListener('click', () => {
+          savePlayerName(state.playerName);
           sendAction({ type: 'CREATE_ROOM', playerName: state.playerName, roomName: state.roomName });
         });
         screenEl.querySelector('[data-action="manual-join"]')?.addEventListener('click', () => {
+          savePlayerName(state.playerName);
           sendAction({ type: 'JOIN_ROOM', roomCode: state.manualCode, playerName: state.playerName });
         });
         screenEl.querySelectorAll('[data-join-code]').forEach((btn) => {
           btn.addEventListener('click', () => {
+            savePlayerName(state.playerName);
             sendAction({ type: 'JOIN_ROOM', roomCode: btn.dataset.joinCode, playerName: state.playerName });
           });
         });

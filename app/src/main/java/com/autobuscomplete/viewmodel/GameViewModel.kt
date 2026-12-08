@@ -1,6 +1,7 @@
 package com.autobuscomplete.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.autobuscomplete.audio.BuzzerFeedback
@@ -21,16 +22,32 @@ import java.util.concurrent.ConcurrentHashMap
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val discovery = LanDiscovery(application)
     private val buzzer = BuzzerFeedback(application)
 
     private val _uiState = MutableStateFlow(
         GameUiState(
-            myPlayerId = UUID.randomUUID().toString().take(8),
+            myPlayerId = loadOrCreatePlayerId(),
+            myPlayerName = prefs.getString(KEY_PLAYER_NAME, "")?.trim().orEmpty(),
             localIp = discovery.getLocalIpAddress()
         )
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
+
+    private fun loadOrCreatePlayerId(): String {
+        val existing = prefs.getString(KEY_PLAYER_ID, null)?.trim()
+        if (!existing.isNullOrEmpty()) return existing
+        val generated = UUID.randomUUID().toString().take(8)
+        prefs.edit().putString(KEY_PLAYER_ID, generated).apply()
+        return generated
+    }
+
+    fun updatePlayerName(name: String) {
+        val bounded = name.take(24)
+        _uiState.update { it.copy(myPlayerName = bounded) }
+        prefs.edit().putString(KEY_PLAYER_NAME, bounded.trim()).apply()
+    }
 
     private var localServer: LocalServer? = null
     private var localClient: LocalClient? = null
@@ -74,6 +91,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(errorMessage = "يرجى إدخال اسم اللاعب أولاً") }
             return
         }
+        prefs.edit().putString(KEY_PLAYER_NAME, cleanName).apply()
 
         leaveRoom()
         discovery.stopClientDiscovery()
@@ -144,6 +162,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(errorMessage = "يرجى إدخال اسم اللاعب أولاً") }
             return
         }
+        prefs.edit().putString(KEY_PLAYER_NAME, cleanName).apply()
         if (cleanIp.isEmpty()) {
             _uiState.update { it.copy(errorMessage = "يرجى إدخال عنوان IP الخاص بالمضيف") }
             return
@@ -623,5 +642,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         leaveRoom()
         discovery.stopClientDiscovery()
         buzzer.release()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "autobus_complete_prefs"
+        private const val KEY_PLAYER_NAME = "saved_player_name"
+        private const val KEY_PLAYER_ID = "saved_player_id"
     }
 }
